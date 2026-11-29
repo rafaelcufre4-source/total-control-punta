@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Total Control Punta — Plataforma Corporativa IoT v6.1</title>
+  <title>Total Control Punta — Plataforma Corporativa IoT v7.0</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   <style id="custom-styles">
     body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f8fafc; }
@@ -33,7 +34,7 @@
 </head>
 <body class="min-h-screen pb-14">
 
-  <!-- PANTALLA DE ACCESO OBLIGATORIO (LOGIN BLINDADO) -->
+  <!-- PANTALLA DE ACCESO OBLIGATORIO -->
   <div id="auth-gate" class="fixed inset-0 bg-slate-950 z-50 flex items-center justify-center p-4">
     <div class="bg-slate-900 border-2 border-sky-500/50 rounded-3xl max-w-md w-full p-6 sm:p-8 space-y-6 shadow-2xl">
       <div class="text-center space-y-2">
@@ -41,7 +42,7 @@
           TC
         </div>
         <h1 class="font-extrabold text-xl text-white tracking-tight">TOTAL CONTROL PUNTA</h1>
-        <p class="text-xs text-slate-400">Monitoreo de Generadores en Tiempo Real y Auditoría QR</p>
+        <p class="text-xs text-slate-400">Monitoreo de Generadores en Tiempo Real y Auditoría QR v7.0</p>
       </div>
 
       <form onsubmit="handleInitialLogin(event)" class="space-y-4 text-xs">
@@ -84,6 +85,24 @@
         </div>
         <h4 id="push-title" class="font-bold text-sm mt-0.5">Alerta Crítica en Generador</h4>
         <p id="push-body" class="text-xs text-red-100 mt-1">Umbral de sensor superado.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL ESCÁNER QR REAL CON CÁMARA -->
+  <div id="qr-scanner-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4 no-print">
+    <div class="bg-slate-900 border-2 border-sky-500 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <div>
+          <span class="text-[10px] font-bold uppercase text-sky-400">Auditoría Técnica</span>
+          <h3 class="text-base font-bold text-white">📷 Escanear Cartel QR de Sala</h3>
+        </div>
+        <button onclick="closeQrScannerModal()" class="text-slate-400 hover:text-white text-sm px-2">✕</button>
+      </div>
+      <p class="text-xs text-slate-300">Apuntá la cámara del celular al código <b>QR de Entrada</b> o <b>QR de Salida</b> pegado en la sala de máquinas.</p>
+      <div id="qr-reader-container" class="w-full rounded-xl overflow-hidden border border-slate-700 bg-black min-h-[240px]"></div>
+      <div class="flex justify-end">
+        <button onclick="closeQrScannerModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">Cancelar</button>
       </div>
     </div>
   </div>
@@ -131,7 +150,7 @@
         </div>
         <button onclick="closeSignatureModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
-      <p class="text-xs text-slate-300">Firme en el recuadro o seleccione portero ausente para cerrar el reporte y procesar el video.</p>
+      <p class="text-xs text-slate-300">Firme en el recuadro o seleccione portero ausente para cerrar el reporte y subir el video a la nube.</p>
 
       <div class="bg-white rounded-xl p-2 border border-slate-700 relative">
         <canvas id="sig-canvas" width="380" height="140" class="w-full h-32 cursor-crosshair touch-none bg-white rounded"></canvas>
@@ -145,7 +164,7 @@
     </div>
   </div>
 
-  <!-- CONTENIDO DE LA APLICACIÓN (OCULTO HASTA INICIAR SESIÓN) -->
+  <!-- CONTENIDO DE LA APLICACIÓN -->
   <div id="app-shell" class="hidden">
     <!-- BARRA SUPERIOR -->
     <header class="bg-slate-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur-md no-print">
@@ -159,7 +178,10 @@
               <div class="flex items-center gap-2 flex-wrap">
                 <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white">TOTAL CONTROL PUNTA</h1>
                 <span id="sync-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
-                  ● CONECTANDO MQTT...
+                  ● CONECTANDO...
+                </span>
+                <span id="cloud-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold">
+                  ☁️ NUBE RAILWAY
                 </span>
               </div>
               <p class="text-[11px] text-slate-400">Respaldo Cloud: <b class="text-sky-300">rafaelcufre4@gmail.com</b></p>
@@ -188,8 +210,9 @@
           <button onclick="switchRole('admin')" id="tab-admin" class="role-tab px-2.5 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 text-slate-400 hover:text-white">
             <span>🏢</span> <span class="truncate">3. Vista Admin</span>
           </button>
-          <button onclick="switchRole('tecnico')" id="tab-tecnico" class="role-tab px-2.5 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 text-slate-400 hover:text-white">
+          <button onclick="switchRole('tecnico')" id="tab-tecnico" class="role-tab px-2.5 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 text-slate-400 hover:text-white relative">
             <span>👨‍🔧</span> <span class="truncate">4. App Técnico</span>
+            <span id="tech-pending-badge" class="hidden ml-1 px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-extrabold">0</span>
           </button>
           <button onclick="switchRole('maestro')" id="tab-maestro" class="role-tab col-span-2 sm:col-span-1 px-2.5 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 text-slate-400 hover:text-white">
             <span>🌐</span> <span class="truncate">5. Panel Rafa + Parches</span>
@@ -227,10 +250,10 @@
         <div class="brushed-metal rounded-3xl p-5 md:p-7 space-y-6">
           <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-            <!-- PANTALLA OLED LIMPIA (SOLO DATOS UTILIZADOS) -->
+            <!-- PANTALLA OLED LIMPIA -->
             <div class="lg:col-span-5 oled-screen rounded-2xl p-5 mono flex flex-col justify-between">
               <div class="flex justify-between items-center border-b border-emerald-900/60 pb-2 text-xs">
-                <span>OLED 1.3" I2C • PLACA IOT</span>
+                <span>OLED 1.3" • PLACA: <b id="oled-device-id" class="text-amber-300">TCP-01</b></span>
                 <span id="oled-conn" class="text-sky-400 font-bold">ESPERANDO PLACA</span>
               </div>
               <div class="my-4 space-y-2.5 text-xs sm:text-sm">
@@ -265,30 +288,36 @@
               </div>
             </div>
 
-            <!-- SEÑALES LUMINOSAS 12V -->
+            <!-- SEÑALES LUMINOSAS 12V Y CONTROL BIDIRECCIONAL -->
             <div class="lg:col-span-3 bg-slate-900/90 border border-slate-700 rounded-2xl p-5 flex flex-col justify-between">
               <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4">Señales Luminosas Maletín</h3>
-                <div class="space-y-3">
-                  <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Señales Luminosas y Relés</h3>
+                <div class="space-y-2.5">
+                  <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800">
                     <span class="text-xs font-semibold">Red UTE</span>
                     <span id="led-ute" class="w-4 h-4 rounded-full bg-emerald-500 shadow-[0_0_12px_#10b981]"></span>
                   </div>
-                  <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800">
+                  <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800">
                     <span class="text-xs font-semibold">Generador Activo</span>
                     <span id="led-gen" class="w-4 h-4 rounded-full bg-slate-700"></span>
                   </div>
-                  <div class="flex items-center justify-between bg-slate-950 p-3 rounded-xl border border-slate-800">
+                  <div class="flex items-center justify-between bg-slate-950 p-2.5 rounded-xl border border-slate-800">
                     <span class="text-xs font-semibold">Alerta IoT (Gasoil/Bat)</span>
                     <span id="led-alert" class="w-4 h-4 rounded-full bg-slate-700"></span>
                   </div>
                 </div>
               </div>
-              <div class="mt-4 pt-4 border-t border-slate-800 space-y-2">
-                <button onclick="toggleUte()" class="w-full py-2.5 px-4 rounded-xl font-bold text-xs uppercase tracking-wider bg-amber-600 hover:bg-amber-500 text-white shadow">
+              <div class="mt-3 pt-3 border-t border-slate-800 space-y-2">
+                <button onclick="sendHardwareCommand('TEST_ARRANQUE')" class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-sky-600 hover:bg-sky-500 text-white shadow">
+                  📡 Prueba Remota Arranque
+                </button>
+                <button onclick="sendHardwareCommand('RESET_ALARMA')" class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-emerald-700 hover:bg-emerald-600 text-white shadow">
+                  🔕 Resetear Alarma / Relé
+                </button>
+                <button onclick="toggleUte()" class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-amber-600 hover:bg-amber-500 text-white shadow">
                   ⚡ Simular Corte de UTE
                 </button>
-                <button onclick="resetDemo()" class="w-full py-2 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
+                <button onclick="resetDemo()" class="w-full py-1.5 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">
                   🔄 Restaurar Valores Normales
                 </button>
               </div>
@@ -311,7 +340,7 @@
                 </button>
                 <button onclick="scanQrSalidaReal()" class="bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 rounded-xl text-xs font-bold flex flex-col items-center gap-0.5 shadow">
                   <span>🏁 2. QR SALIDA</span>
-                  <span class="text-[10px] font-normal text-emerald-100">Firmar y Guardar Video</span>
+                  <span class="text-[10px] font-normal text-emerald-100">Firmar y Subir a Nube</span>
                 </button>
               </div>
             </div>
@@ -321,12 +350,11 @@
           <div id="recorded-video-panel" class="hidden bg-slate-900/95 border-2 border-emerald-500 rounded-2xl p-4">
             <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div class="space-y-1">
-                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">✅ Video Grabado y Listo</span>
+                <span id="video-cloud-status" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">✅ Video Grabado y Respaldado en Nube</span>
                 <h4 id="recorded-video-title" class="text-sm font-bold text-white">Auditoría Sala de Máquinas</h4>
-                <p class="text-xs text-slate-400">Podés reproducir el video acá mismo o descargarlo para subirlo a tu Google Drive (<b class="text-sky-300">rafaelcufre4@gmail.com</b>).</p>
+                <p class="text-xs text-slate-400">Reproducilo acá mismo, descargalo o abrí el reporte oficial auditado.</p>
                 <div class="flex flex-wrap gap-2 pt-2">
                   <a id="download-video-btn" href="#" download="Auditoria_TCP.webm" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow">⬇️ Descargar Video (.webm)</a>
-                  <a href="https://drive.google.com/drive/my-drive" target="_blank" class="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow">☁️ Abrir Mi Google Drive</a>
                   <button onclick="openPdfReportModal()" class="px-3 py-2 rounded-xl bg-white text-slate-900 font-bold text-xs shadow">📄 Ver Reporte PDF</button>
                 </div>
               </div>
@@ -338,8 +366,8 @@
           <div class="bg-slate-900/95 border border-slate-700 rounded-2xl p-5">
             <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">Sensores Activos del Generador (Enlace MQTT + Respaldo IP Local)</h3>
-                <p class="text-[11px] text-slate-400 mt-0.5">Canal MQTT Placa: <code class="text-emerald-300">total_control_punta/rafa_cufre_v6/placa</code></p>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">Sensores Activos del Generador (Enrutados por Edificio)</h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">Tópico MQTT Específico: <code id="mqtt-building-topic-label" class="text-emerald-300">total_control_punta/rafa_cufre_v6/placa/TCP-01</code></p>
               </div>
               <div class="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
                 <span class="text-[11px] text-slate-400 font-semibold">IP Local (opcional):</span>
@@ -403,7 +431,7 @@
           </div>
         </div>
 
-        <!-- TARJETAS GRANDES DE TELEMETRÍA EN TIEMPO REAL (GASOIL, BATERÍA, RED UTE) -->
+        <!-- TARJETAS GRANDES DE TELEMETRÍA EN TIEMPO REAL -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
           <!-- TARJETA GASOIL -->
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between shadow-lg">
@@ -464,26 +492,68 @@
           </div>
         </div>
 
-        <!-- SECCIÓN INFERIOR: HISTORIAL DE MANTENIMIENTO Y CONTROLES ADMIN -->
+        <!-- SOLICITUD DE SERVICE / ASISTENCIA TÉCNICA (VISIBLE PARA PORTERO Y ADMIN) -->
+        <div class="bg-slate-900 border border-red-500/40 rounded-2xl p-5 space-y-4 shadow-lg">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase text-red-400">Mesa de Ayuda Directa</span>
+              <h3 class="text-sm font-bold text-white">🚨 Solicitar Service / Asistencia Técnica en Sala de Máquinas</h3>
+            </div>
+            <span id="building-open-tickets-count" class="text-xs font-bold text-amber-300">0 órdenes pendientes</span>
+          </div>
+
+          <form onsubmit="createServiceRequest(event)" class="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
+            <div class="md:col-span-3">
+              <label class="block text-slate-400 mb-1 font-semibold">Nivel de Urgencia</label>
+              <select id="srv-urgency" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white font-semibold">
+                <option value="Normal (Programable)">🟢 Normal (Programable)</option>
+                <option value="Alta (Revisar hoy)">🟡 Alta (Revisar hoy)</option>
+                <option value="Urgente (Falla crítica / Sin respaldo)">🔴 Urgente (Falla crítica)</option>
+              </select>
+            </div>
+            <div class="md:col-span-6">
+              <label class="block text-slate-400 mb-1 font-semibold">Descripción del Problema o Pedido *</label>
+              <input id="srv-reason" required placeholder="Ej: Olor a combustible, ruido en arranque, alarma en tablero..." class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" />
+            </div>
+            <div class="md:col-span-3 flex items-end">
+              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white font-extrabold uppercase tracking-wider shadow">
+                📲 Enviar Pedido Service
+              </button>
+            </div>
+          </form>
+
+          <!-- LISTA DE ÓRDENES DE SERVICE DE ESTE EDIFICIO -->
+          <div id="client-service-orders-list" class="space-y-2 text-xs"></div>
+        </div>
+
+        <!-- SECCIÓN INFERIOR: HISTORIAL DE MANTENIMIENTO AUDITADO Y CONTROLES ADMIN -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
             <div class="flex items-center justify-between">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">📂 Historial de Mantenimiento y Auditoría</h3>
-              <button onclick="openPdfReportModal()" class="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow">📄 Ver Último Reporte PDF</button>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400">📂 Historial de Visitas Auditadas (QR + Video)</h3>
+              <button onclick="openPdfReportModal()" class="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow">📄 Ver Reporte PDF</button>
             </div>
-            <div id="building-media-repository" class="space-y-2 text-xs text-slate-300 max-h-60 overflow-y-auto"></div>
+            <div id="building-media-repository" class="space-y-2.5 text-xs text-slate-300 max-h-72 overflow-y-auto"></div>
           </div>
 
-          <!-- PANEL EXCLUSIVO PARA ADMINISTRACIÓN (SE OCULTA AL PORTERO PARA MAYOR LIMPIEZA) -->
+          <!-- PANEL EXCLUSIVO PARA ADMINISTRACIÓN -->
           <div id="admin-only-controls" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
             <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">🏛️ Opciones de Administración</h3>
+              <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">🏛️ Opciones de Administración y Control</h3>
               <label class="flex items-center gap-2 cursor-pointer text-xs">
                 <input type="checkbox" id="toggle-manager-media" onchange="toggleManagerMediaPermission(this.checked)" class="rounded accent-sky-500" />
                 <span class="text-slate-200 font-semibold">Permitir al Portero ver Videos/PDF</span>
               </label>
             </div>
-            <div class="space-y-3 text-xs">
+            <div class="flex gap-2">
+              <button onclick="sendHardwareCommand('TEST_ARRANQUE')" class="flex-1 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow">
+                📡 Solicitar Prueba Remota
+              </button>
+              <button onclick="sendHardwareCommand('RESET_ALARMA')" class="flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs">
+                🔕 Silenciar Alarma
+              </button>
+            </div>
+            <div class="space-y-3 text-xs pt-2 border-t border-slate-800">
               <div>
                 <label class="block text-slate-400 mb-1">Correo de Administración</label>
                 <input id="mail-to-input" placeholder="admin@edificio.com" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" />
@@ -502,7 +572,7 @@
       <!-- VISTA 4: TERMINAL MÓVIL TÉCNICO            -->
       <!-- ========================================== -->
       <section id="view-tecnico" class="hidden space-y-6 no-print">
-        <div class="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div class="bg-slate-900 border border-emerald-500/40 rounded-2xl p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
           <div class="flex items-center gap-3">
             <img id="tech-view-photo" src="" class="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500" />
             <div>
@@ -511,14 +581,26 @@
               <p id="tech-view-status" class="text-xs text-sky-400">Estado: Fuera de sala (Esperando lectura de QR)</p>
             </div>
           </div>
-          <div class="flex flex-wrap gap-2 w-full sm:w-auto">
-            <button onclick="scanQrEntradaReal()" class="flex-1 sm:flex-initial px-4 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs shadow-xl">
-              📲 1. ESCANEAR QR ENTRADA
+          <div class="flex flex-wrap gap-2 w-full lg:w-auto">
+            <button onclick="openQrScannerModal()" class="flex-1 lg:flex-initial px-4 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-xl">
+              📷 ESCANEAR QR CON CÁMARA
             </button>
-            <button onclick="scanQrSalidaReal()" class="flex-1 sm:flex-initial px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-xl">
-              🏁 2. ESCANEAR QR SALIDA
+            <button onclick="scanQrEntradaReal()" class="flex-1 lg:flex-initial px-4 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs shadow-xl">
+              📲 1. CHECK-IN MANUAL
+            </button>
+            <button onclick="scanQrSalidaReal()" class="flex-1 lg:flex-initial px-4 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-xl">
+              🏁 2. CHECK-OUT Y FIRMA
             </button>
           </div>
+        </div>
+
+        <!-- BANDEJA DE SOLICITUDES DE SERVICE PENDIENTES PARA EL TÉCNICO -->
+        <div class="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400">🚨 Órdenes de Service Pendientes en Cartera</h3>
+            <span id="tech-orders-summary" class="text-xs text-slate-400">Sin pedidos pendientes</span>
+          </div>
+          <div id="tech-service-orders-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"></div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -529,6 +611,7 @@
                 <label class="block text-slate-400 mb-1 font-semibold">Motivo de Visita:</label>
                 <select id="tech-visit-reason" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white font-semibold">
                   <option value="Mantenimiento Cíclico Preventivo">Mantenimiento Cíclico Preventivo</option>
+                  <option value="Atención de Pedido de Service">Atención de Pedido de Service</option>
                   <option value="Recarga de Gasoil / Control de Tanque">Recarga de Gasoil / Control de Tanque</option>
                   <option value="Chequeo y Reemplazo de Batería 12V">Chequeo y Reemplazo de Batería 12V</option>
                   <option value="Reparación Eléctrica / Mecánica">Reparación Eléctrica / Mecánica</option>
@@ -628,8 +711,8 @@
             </p>
 
             <div class="space-y-3">
-              <input id="patch-title-input" placeholder="Nombre del parche (Opcional, ej: Mejora de colores o nuevo botón)" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white" />
-              <textarea id="patch-code-input" rows="5" class="w-full bg-slate-950 border border-amber-500/50 rounded-xl p-3 text-xs text-emerald-300 mono" placeholder="// Pegá aquí el bloque de parche que te pase por el chat..."></textarea>
+              <input id="patch-title-input" placeholder="Nombre del parche (Opcional)" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white" />
+              <textarea id="patch-code-input" rows="5" class="w-full bg-slate-950 border border-amber-500/50 rounded-xl p-3 text-xs text-emerald-300 mono" placeholder="// Pegá aquí el bloque de parche..."></textarea>
               <div class="flex flex-wrap gap-3">
                 <button onclick="applyLivePatch()" class="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-xs uppercase tracking-wider shadow-lg">
                   ⚡ Aplicar Parche Instantáneo
@@ -651,7 +734,7 @@
         <div id="crud-sec-edificios" class="space-y-6">
           <div class="bg-slate-900 border border-sky-500/40 rounded-2xl p-5">
             <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
-              <h3 id="form-building-title" class="text-sm font-bold text-white">➕ Cargar Edificio y Frecuencia de Ruta</h3>
+              <h3 id="form-building-title" class="text-sm font-bold text-white">➕ Cargar Edificio y Vincular Placa IoT</h3>
               <button type="button" onclick="cancelEditBuilding()" id="btn-cancel-building" class="hidden text-xs text-amber-400 underline">Cancelar</button>
             </div>
             <form id="form-building" onsubmit="saveBuilding(event)" class="space-y-4 text-xs">
@@ -659,6 +742,7 @@
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div><label class="block text-slate-400 mb-1">Nombre Edificio *</label><input id="b-name" required placeholder="Ej: Torre Sol" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
                 <div><label class="block text-slate-400 mb-1">Dirección *</label><input id="b-addr" required placeholder="Ej: Parada 5" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
+                <div><label class="block text-amber-300 font-bold mb-1">🔌 ID Placa IoT (Enrutamiento) *</label><input id="b-device-id" required value="TCP-01" placeholder="Ej: TCP-01" class="w-full bg-slate-950 border border-amber-500/50 rounded-xl p-2.5 text-amber-300 mono uppercase" /></div>
                 <div><label class="block text-slate-400 mb-1">Teléfono</label><input id="b-phone" placeholder="Ej: 4248 0000" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
                 <div>
                   <label class="block text-amber-400 font-bold mb-1">🏛️ Administración *</label>
@@ -675,8 +759,8 @@
                   </select>
                 </div>
                 <div><label class="block text-slate-400 mb-1">Marca Generador *</label><input id="b-brand" required placeholder="Ej: Cummins" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
-                <div><label class="block text-slate-400 mb-1">Modelo</label><input id="b-model" placeholder="Ej: C110" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
                 <div><label class="block text-slate-400 mb-1">Potencia *</label><input id="b-kva" required placeholder="Ej: 110 kVA" class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-white" /></div>
+                <input type="hidden" id="b-model" value="Estándar" />
               </div>
               <button type="submit" id="btn-submit-building" class="w-full py-3 rounded-xl bg-sky-600 text-white font-bold uppercase tracking-wider">💾 Guardar Edificio y Generar QR</button>
             </form>
@@ -750,7 +834,7 @@
       <div id="pdf-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4 no-print">
         <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
           <div class="flex justify-between items-center border-b border-slate-800 pb-3 no-print">
-            <h3 class="text-sm font-bold uppercase tracking-wider text-sky-400">📄 Hoja de Reporte Oficial (PDF)</h3>
+            <h3 class="text-sm font-bold uppercase tracking-wider text-sky-400">📄 Hoja de Reporte Oficial Auditado (PDF)</h3>
             <div class="flex items-center gap-2">
               <button onclick="window.print()" class="px-3 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow">🖨️ Imprimir / Guardar PDF</button>
               <button onclick="closePdfModal()" class="text-slate-400 hover:text-white text-sm px-2">✕</button>
@@ -766,7 +850,7 @@
               <div class="text-left sm:text-right text-xs mono">
                 <div class="font-bold text-slate-900">REPORTE OFICIAL AUDITADO</div>
                 <div id="pdf-date" class="text-slate-600">Fecha: --</div>
-                <div class="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">AUDITORÍA QR + TELEMETRÍA</div>
+                <div class="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">AUDITORÍA QR + VIDEO CLOUD</div>
               </div>
             </div>
 
@@ -801,15 +885,16 @@
               <tbody class="divide-y divide-slate-200 border border-slate-200">
                 <tr><td class="p-2.5 font-bold">Estado Combustible y Batería</td><td id="pdf-t1" class="p-2.5 mono font-bold">--</td><td id="pdf-d1" class="p-2.5">Lectura en tiempo real al cierre.</td></tr>
                 <tr><td class="p-2.5 font-bold">QR Entrada a Sala</td><td id="pdf-t4" class="p-2.5 mono">--:--</td><td class="p-2.5">Inicio de auditoría en video con marca de agua.</td></tr>
-                <tr><td class="p-2.5 font-bold">QR Salida de Sala</td><td id="pdf-t5" class="p-2.5 mono">--:--</td><td class="p-2.5">Cierre de visita técnica y generación de respaldo.</td></tr>
+                <tr><td class="p-2.5 font-bold">QR Salida de Sala</td><td id="pdf-t5" class="p-2.5 mono">--:--</td><td class="p-2.5">Cierre de visita técnica y respaldo en nube Railway.</td></tr>
               </tbody>
             </table>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6 text-xs">
               <div class="p-4 rounded-xl bg-sky-50 border border-sky-200 flex flex-col justify-between">
                 <div>
-                  <p class="font-bold text-sky-950 uppercase text-[10px]">🎥 Archivo de Video Generado</p>
+                  <p class="font-bold text-sky-950 uppercase text-[10px]">🎥 Archivo de Video Auditado</p>
                   <p id="pdf-video-filename" class="font-mono font-bold text-sky-800 text-[11px] mt-1 break-all">Sin video grabado</p>
+                  <div id="pdf-video-link-box" class="mt-2"></div>
                 </div>
                 <p id="pdf-work-notes" class="mt-2 p-2 bg-white border border-slate-200 rounded text-slate-800">Sin observaciones registradas.</p>
               </div>
@@ -837,12 +922,11 @@
       </svg>
     `);
 
-    const STORAGE_KEY = 'total_control_punta_final_v6';
-    const PATCHES_KEY = 'total_control_punta_patches_v6';
-    const MASTER_CREDS_KEY = 'total_control_punta_master_creds_v6';
-    const PLACA_IP_KEY = 'total_control_punta_placa_ip_v6';
+    const STORAGE_KEY = 'total_control_punta_final_v7';
+    const PATCHES_KEY = 'total_control_punta_patches_v7';
+    const MASTER_CREDS_KEY = 'total_control_punta_master_creds_v7';
+    const PLACA_IP_KEY = 'total_control_punta_placa_ip_v7';
 
-    // Credenciales maestras por defecto (modificables desde Panel Rafa)
     let DEFAULT_MASTER_USER = 'admin';
     let DEFAULT_MASTER_PASS = '1234';
 
@@ -904,6 +988,9 @@
         managers: [],
         technicians: [],
         buildings: [],
+        telemetryByBuilding: {},
+        serviceOrders: [],
+        visitLogs: [],
         fuel: 85,
         batt: 12.8,
         uteOk: true,
@@ -913,6 +1000,7 @@
         customTask: '',
         workNotes: 'Sin observaciones registradas.',
         lastVideoFile: 'Sin video grabado',
+        lastVideoUrl: '',
         signatureDataUrl: '',
         trace: {
           qrInTime: '--:--',
@@ -925,7 +1013,7 @@
 
     let state = getEmptyState();
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('total_control_punta_final_v6');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && Array.isArray(parsed.buildings)) {
@@ -945,12 +1033,80 @@
     let loggedUser = null;
     let pendingTechPhotoBase64 = DEFAULT_AVATAR;
     let lastAlertTriggered = false;
+    let selectedPdfVisit = null;
 
     let cameraStream = null;
     let mediaRecorder = null;
     let recordedChunks = [];
     let isRecording = false;
     let recordStartTime = 0;
+    let html5QrScanner = null;
+
+    // Obtener telemetría específica del edificio activo
+    function getBuildingTelemetry(buildingId) {
+      const bId = buildingId || getActiveBuilding().id || 'default';
+      if (!state.telemetryByBuilding) state.telemetryByBuilding = {};
+      if (!state.telemetryByBuilding[bId]) {
+        state.telemetryByBuilding[bId] = {
+          fuel: state.fuel || 85,
+          batt: state.batt || 12.8,
+          uteOk: state.uteOk !== undefined ? state.uteOk : true,
+          generadorOk: state.generadorOk || false
+        };
+      }
+      return state.telemetryByBuilding[bId];
+    }
+
+    function setBuildingTelemetry(buildingId, patch) {
+      const bId = buildingId || getActiveBuilding().id || 'default';
+      const current = getBuildingTelemetry(bId);
+      state.telemetryByBuilding[bId] = { ...current, ...patch };
+      if (bId === (getActiveBuilding().id || 'default')) {
+        state.fuel = state.telemetryByBuilding[bId].fuel;
+        state.batt = state.telemetryByBuilding[bId].batt;
+        state.uteOk = state.telemetryByBuilding[bId].uteOk;
+        state.generadorOk = state.telemetryByBuilding[bId].generadorOk;
+      }
+    }
+
+    // Sincronización con el servidor Railway (/api/state)
+    async function loadCloudStateFromServer() {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const badge = document.getElementById('cloud-badge');
+        if (badge) badge.textContent = '☁️ RAILWAY SINCRONIZADO';
+
+        if (data && data.appState) {
+          state = Object.assign(getEmptyState(), data.appState);
+          saveLocal();
+          const t = getBuildingTelemetry(getActiveBuilding().id);
+          const sFuel = document.getElementById('slider-fuel');
+          const sBatt = document.getElementById('slider-batt');
+          if (sFuel) sFuel.value = t.fuel;
+          if (sBatt) sBatt.value = t.batt;
+          renderAll();
+        }
+      } catch (e) {
+        const badge = document.getElementById('cloud-badge');
+        if (badge) badge.textContent = '☁️ MODO LOCAL';
+      }
+    }
+
+    let cloudPushTimer = null;
+    function pushStateToRailway() {
+      clearTimeout(cloudPushTimer);
+      cloudPushTimer = setTimeout(async () => {
+        try {
+          await fetch('/api/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ appState: state })
+          });
+        } catch (e) {}
+      }, 350);
+    }
 
     setInterval(() => {
       const clockEl = document.getElementById('oled-clock');
@@ -959,6 +1115,8 @@
 
     let sigCanvas, sigCtx, isDrawing = false;
     window.addEventListener('DOMContentLoaded', () => {
+      loadCloudStateFromServer();
+
       const ipInp = document.getElementById('placa-ip-input');
       if (ipInp) ipInp.value = getPlacaIp();
 
@@ -1012,7 +1170,11 @@
     }
     function hideToast() { document.getElementById('toast-box').classList.add('hidden'); }
 
-    function openPdfReportModal() { renderPdfData(); document.getElementById('pdf-modal').classList.remove('hidden'); }
+    function openPdfReportModal(visitId) {
+      selectedPdfVisit = visitId ? (state.visitLogs || []).find(v => v.id === visitId) : null;
+      renderPdfData();
+      document.getElementById('pdf-modal').classList.remove('hidden');
+    }
     function closePdfModal() { document.getElementById('pdf-modal').classList.add('hidden'); }
 
     function handleInitialLogin(e) {
@@ -1075,14 +1237,16 @@
       document.getElementById('auth-gate').classList.remove('hidden');
     }
 
-    const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('tcp_rafa_channel_v6') : null;
+    const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('tcp_rafa_channel_v7') : null;
     if (bc) bc.onmessage = (ev) => applyRemoteState(ev.data);
 
     let mqttClient = null;
     const MQTT_TOPIC = 'total_control_punta/rafa_cufre_v6/state';
-    const MQTT_PLACA_TOPIC = 'total_control_punta/rafa_cufre_v6/placa';
+    const MQTT_PLACA_WILDCARD = 'total_control_punta/rafa_cufre_v6/placa/#';
+    const MQTT_PLACA_BASE = 'total_control_punta/rafa_cufre_v6/placa';
+    const MQTT_CMD_BASE = 'total_control_punta/rafa_cufre_v6/comando';
 
-    function procesarDatosPlaca(data) {
+    function procesarDatosPlaca(data, topicDeviceId) {
       if (!data || typeof data !== 'object') return;
 
       const connEl = document.getElementById('oled-conn');
@@ -1097,39 +1261,49 @@
         localStorage.setItem(PLACA_IP_KEY, data.ip.trim());
       }
 
-      const firmaActual = `${data.red_ute}_${data.generador_ok}_${data.gasoil}_${data.bateria}`;
+      const incomingDevId = (data.deviceId || data.id || topicDeviceId || 'TCP-01').toString().trim().toUpperCase();
+      const targetBuilding = state.buildings.find(b => (b.deviceId || '').toUpperCase() === incomingDevId) || getActiveBuilding();
+      const targetId = targetBuilding.id || 'default';
+
+      const firmaActual = `${incomingDevId}_${data.red_ute}_${data.generador_ok}_${data.gasoil}_${data.bateria}`;
       if (firmaActual === ultimaLecturaPlaca) return;
       ultimaLecturaPlaca = firmaActual;
 
-      if (typeof data.red_ute === 'boolean') state.uteOk = data.red_ute;
-      if (typeof data.generador_ok === 'boolean') state.generadorOk = data.generador_ok;
+      const patch = {};
+      if (typeof data.red_ute === 'boolean') patch.uteOk = data.red_ute;
+      if (typeof data.generador_ok === 'boolean') patch.generadorOk = data.generador_ok;
+      if (typeof data.gasoil === 'number') patch.fuel = data.gasoil;
+      if (typeof data.bateria === 'number') patch.batt = data.bateria;
 
-      if (typeof data.gasoil === 'number') {
-        state.fuel = data.gasoil;
+      setBuildingTelemetry(targetId, patch);
+
+      if (targetId === (getActiveBuilding().id || 'default')) {
+        const t = getBuildingTelemetry(targetId);
         const sFuel = document.getElementById('slider-fuel');
-        if (sFuel) sFuel.value = state.fuel;
-      }
-      if (typeof data.bateria === 'number') {
-        state.batt = data.bateria;
         const sBatt = document.getElementById('slider-batt');
-        if (sBatt) sBatt.value = state.batt;
+        if (sFuel) sFuel.value = t.fuel;
+        if (sBatt) sBatt.value = t.batt;
+        updatePotentiometers();
+      } else {
+        syncState();
       }
-
-      updatePotentiometers();
     }
 
     try {
       mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
       mqttClient.on('connect', () => {
         mqttClient.subscribe(MQTT_TOPIC);
-        mqttClient.subscribe(MQTT_PLACA_TOPIC);
+        mqttClient.subscribe(MQTT_PLACA_BASE);
+        mqttClient.subscribe(MQTT_PLACA_WILDCARD);
         document.getElementById('sync-badge').textContent = '● NUBE MQTT ACTIVA';
       });
       mqttClient.on('message', (topic, message) => {
         try {
           const incoming = JSON.parse(message.toString());
-          if (topic === MQTT_PLACA_TOPIC) {
-            procesarDatosPlaca(incoming);
+          if (topic === MQTT_PLACA_BASE || topic.startsWith(MQTT_PLACA_BASE + '/')) {
+            const parts = topic.split('/');
+            const devFromTopic = parts.length > 3 ? parts[3] : null;
+            procesarDatosPlaca(incoming, devFromTopic);
             return;
           }
           if (incoming.sender !== window.name) applyRemoteState(incoming.payload);
@@ -1139,10 +1313,40 @@
 
     if (!window.name) window.name = 'dev_' + Math.random().toString(36).substring(2, 7);
 
+    // Control Bidireccional: enviar comando desde Web hacia Placa del edificio activo
+    async function sendHardwareCommand(action) {
+      const b = getActiveBuilding();
+      const devId = (b.deviceId || 'TCP-01').toUpperCase();
+      const cmdPayload = {
+        deviceId: devId,
+        buildingName: b.name,
+        action,
+        timestamp: new Date().toISOString()
+      };
+
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(`${MQTT_CMD_BASE}/${devId}`, JSON.stringify(cmdPayload));
+      }
+      try {
+        await fetch('/api/comando', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cmdPayload)
+        });
+      } catch (e) {}
+
+      if (action === 'TEST_ARRANQUE') {
+        showToast(`📡 Orden de prueba remota enviada a placa ${devId} (${b.name})`);
+      } else if (action === 'RESET_ALARMA') {
+        closePush();
+        showToast(`🔕 Comando de reset enviado a placa ${devId}`);
+      }
+    }
+
     function getActiveBuilding() {
       return state.buildings.find(b => b.id === state.activeBuildingId) || state.buildings[0] || {
-        id: '', name: 'Edificio Demo Punta', addr: 'Parada 5, Maldonado', phone: '4248 0000',
-        adminId: '', managerId: '', visitDay: 'Lunes', brand: 'Cummins', model: 'C110', kva: '110 kVA'
+        id: 'default', name: 'Edificio Demo Punta', addr: 'Parada 5, Maldonado', phone: '4248 0000',
+        deviceId: 'TCP-01', adminId: '', managerId: '', visitDay: 'Lunes', brand: 'Cummins', model: 'C110', kva: '110 kVA'
       };
     }
 
@@ -1168,6 +1372,7 @@
 
     function syncState() {
       saveLocal();
+      pushStateToRailway();
       if (bc) bc.postMessage(state);
       if (mqttClient && mqttClient.connected) {
         mqttClient.publish(MQTT_TOPIC, JSON.stringify({ sender: window.name, payload: state }));
@@ -1179,14 +1384,16 @@
       const wasAlert = isAlertActive();
       Object.assign(state, newState);
       saveLocal();
-      document.getElementById('slider-fuel').value = state.fuel;
-      document.getElementById('slider-batt').value = state.batt;
+      const t = getBuildingTelemetry(getActiveBuilding().id);
+      document.getElementById('slider-fuel').value = t.fuel;
+      document.getElementById('slider-batt').value = t.batt;
       renderAll();
       if (!wasAlert && isAlertActive()) triggerAlarmNotification('Alerta en tiempo real detectada en generador.');
     }
 
     function isAlertActive() {
-      return state.fuel < 25 || state.batt < 11.5 || !state.uteOk;
+      const t = getBuildingTelemetry(getActiveBuilding().id);
+      return t.fuel < 25 || t.batt < 11.5 || !t.uteOk;
     }
 
     function playBeep() {
@@ -1219,6 +1426,9 @@
       state.activeAdminId = adminId;
       const firstBuilding = state.buildings.find(b => b.adminId === adminId);
       if (firstBuilding) state.activeBuildingId = firstBuilding.id;
+      const t = getBuildingTelemetry(getActiveBuilding().id);
+      document.getElementById('slider-fuel').value = t.fuel;
+      document.getElementById('slider-batt').value = t.batt;
       syncState();
     }
     function changeActiveBuilding(buildingId) {
@@ -1226,6 +1436,9 @@
       const b = getActiveBuilding();
       if (b.adminId) state.activeAdminId = b.adminId;
       if (b.managerId) state.activeManagerId = b.managerId;
+      const t = getBuildingTelemetry(b.id);
+      document.getElementById('slider-fuel').value = t.fuel;
+      document.getElementById('slider-batt').value = t.batt;
       syncState();
     }
     function changeActiveManager(managerId) {
@@ -1248,10 +1461,101 @@
       showToast(`Reporte enviado con éxito a ${email}`);
     }
 
+    // Solicitud de Service / Asistencia Técnica desde Portero o Admin
+    function createServiceRequest(e) {
+      e.preventDefault();
+      const b = getActiveBuilding();
+      const urgency = document.getElementById('srv-urgency').value;
+      const reason = document.getElementById('srv-reason').value.trim();
+      if (!reason) return;
+
+      const requester = loggedUser ? loggedUser.name : (currentRole === 'encargado' ? 'Portería' : 'Administración');
+      const order = {
+        id: 'srv_' + Date.now(),
+        buildingId: b.id,
+        buildingName: b.name,
+        buildingAddr: b.addr,
+        urgency,
+        reason,
+        requestedBy: requester,
+        createdAt: new Date().toLocaleString('es-UY'),
+        status: 'PENDIENTE'
+      };
+
+      if (!Array.isArray(state.serviceOrders)) state.serviceOrders = [];
+      state.serviceOrders.unshift(order);
+      document.getElementById('srv-reason').value = '';
+      playBeep();
+      showToast(`🚨 Pedido de Service registrado para ${b.name}`);
+      syncState();
+    }
+
+    function attendServiceOrder(orderId) {
+      const order = (state.serviceOrders || []).find(o => o.id === orderId);
+      if (!order) return;
+      if (order.buildingId) changeActiveBuilding(order.buildingId);
+      document.getElementById('tech-visit-reason').value = 'Atención de Pedido de Service';
+      document.getElementById('tech-custom-task').value = `Pedido: ${order.reason}`;
+      showToast(`Edificio ${order.buildingName} cargado. Escaneá QR de entrada.`);
+    }
+
+    // Lector real de QR con cámara del celular
+    function openQrScannerModal() {
+      const modal = document.getElementById('qr-scanner-modal');
+      modal.classList.remove('hidden');
+
+      try {
+        html5QrScanner = new Html5Qrcode('qr-reader-container');
+        html5QrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            handleScannedQrText(decodedText);
+          },
+          () => {}
+        ).catch(err => {
+          showToast('No se pudo abrir la cámara QR: ' + err);
+        });
+      } catch (e) {
+        showToast('Error iniciando lector QR');
+      }
+    }
+
+    function closeQrScannerModal() {
+      document.getElementById('qr-scanner-modal').classList.add('hidden');
+      if (html5QrScanner) {
+        html5QrScanner.stop().then(() => html5QrScanner.clear()).catch(() => {});
+        html5QrScanner = null;
+      }
+    }
+
+    function handleScannedQrText(text) {
+      const clean = (text || '').trim();
+      if (clean.startsWith('TCP_ENTRADA_')) {
+        const bId = clean.replace('TCP_ENTRADA_', '');
+        closeQrScannerModal();
+        if (bId && bId !== 'DEMO') {
+          const found = state.buildings.find(b => b.id === bId);
+          if (found) changeActiveBuilding(found.id);
+        }
+        scanQrEntradaReal();
+      } else if (clean.startsWith('TCP_SALIDA_')) {
+        const bId = clean.replace('TCP_SALIDA_', '');
+        closeQrScannerModal();
+        if (bId && bId !== 'DEMO') {
+          const found = state.buildings.find(b => b.id === bId);
+          if (found) changeActiveBuilding(found.id);
+        }
+        scanQrSalidaReal();
+      } else {
+        showToast('QR detectado: ' + clean);
+      }
+    }
+
     function openQrPrintModal(buildingId) {
       const b = state.buildings.find(x => x.id === buildingId) || getActiveBuilding();
       document.getElementById('qr-print-bname').textContent = b.name.toUpperCase();
-      document.getElementById('qr-print-baddr').textContent = `${b.addr} • Ruta: ${b.visitDay}`;
+      document.getElementById('qr-print-baddr').textContent = `${b.addr} • Ruta: ${b.visitDay} • Placa: ${b.deviceId || 'TCP-01'}`;
 
       document.getElementById('qrcode-in-box').innerHTML = '';
       document.getElementById('qrcode-out-box').innerHTML = '';
@@ -1300,33 +1604,66 @@
 
         mediaRecorder = new MediaRecorder(canvasStream, options);
         mediaRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data); };
-        mediaRecorder.onstop = () => {
+        mediaRecorder.onstop = async () => {
           const blob = new Blob(recordedChunks, { type: 'video/webm' });
-          const url = URL.createObjectURL(blob);
+          const localUrl = URL.createObjectURL(blob);
           const cleanName = b.name.replace(/[^a-zA-Z0-9]/g, '_');
           const dateTag = new Date().toISOString().slice(0,10);
           const timeTag = new Date().toTimeString().slice(0,5).replace(':', '-');
           const fileName = `TCP_${cleanName}_${dateTag}_${timeTag}.webm`;
 
           state.lastVideoFile = fileName;
+          state.lastVideoUrl = localUrl;
+
           const player = document.getElementById('recorded-video-player');
-          if (player) { player.src = url; player.load(); }
+          if (player) { player.src = localUrl; player.load(); }
           const dlBtn = document.getElementById('download-video-btn');
-          if (dlBtn) { dlBtn.href = url; dlBtn.download = fileName; }
+          if (dlBtn) { dlBtn.href = localUrl; dlBtn.download = fileName; }
           document.getElementById('recorded-video-title').textContent = `Archivo: ${fileName}`;
           document.getElementById('recorded-video-panel').classList.remove('hidden');
+
+          // Subida automática del video al servidor Railway (/api/upload-video)
+          const statusEl = document.getElementById('video-cloud-status');
+          if (statusEl) statusEl.textContent = '⏳ Subiendo respaldo de video a nube Railway...';
+
+          try {
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              try {
+                const upRes = await fetch('/api/upload-video', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ fileName, videoBase64: reader.result })
+                });
+                if (upRes.ok) {
+                  const upData = await upRes.json();
+                  state.lastVideoUrl = upData.url || localUrl;
+                  if (dlBtn && upData.url) dlBtn.href = upData.url;
+                  if (statusEl) statusEl.textContent = '✅ Video respaldado en servidor Railway';
+                  if (state.visitLogs && state.visitLogs.length > 0 && state.visitLogs[0].videoFile === fileName) {
+                    state.visitLogs[0].videoUrl = upData.url;
+                  }
+                  syncState();
+                }
+              } catch (err) {
+                if (statusEl) statusEl.textContent = '⚠️ Guardado local (sin conexión servidor)';
+              }
+            };
+            reader.readAsDataURL(blob);
+          } catch (e) {}
+
           syncState();
         };
         mediaRecorder.start(200);
       } catch (err) {}
 
-      showToast('🎥 Grabación de video iniciada con marca de agua');
+      showToast(`🎥 Check-in registrado en ${b.name}. Grabando auditoría...`);
       syncState();
     }
 
     function scanQrSalidaReal() {
       if (!isRecording && state.trace.qrInTime === '--:--') {
-        alert('⚠️ Primero debe iniciar con el botón 1 (QR de Entrada) para grabar la sesión.');
+        alert('⚠️ Primero debe iniciar con el QR de Entrada para grabar la sesión.');
         return;
       }
       document.getElementById('signature-modal').classList.remove('hidden');
@@ -1349,11 +1686,57 @@
       state.trace.camActive = false;
       isRecording = false;
 
+      const b = getActiveBuilding();
+      const t = getActiveTech();
+      const tel = getBuildingTelemetry(b.id);
+
       document.getElementById('cam-badge').textContent = 'VIDEO GUARDADO';
       document.getElementById('cam-badge').className = 'text-[10px] px-2 py-0.5 rounded bg-emerald-700 text-white font-mono';
 
       state.visitReason = document.getElementById('tech-visit-reason').value;
       state.customTask = document.getElementById('tech-custom-task').value.trim();
+
+      const cleanName = b.name.replace(/[^a-zA-Z0-9]/g, '_');
+      const dateTag = new Date().toISOString().slice(0,10);
+      const timeTag = new Date().toTimeString().slice(0,5).replace(':', '-');
+      const expectedFileName = `TCP_${cleanName}_${dateTag}_${timeTag}.webm`;
+
+      // Registrar en historial persistente de visitas auditadas
+      const visitRecord = {
+        id: 'vis_' + Date.now(),
+        buildingId: b.id,
+        buildingName: b.name,
+        buildingAddr: b.addr,
+        techName: t.name,
+        techPhone: t.phone,
+        techPhoto: t.photo || DEFAULT_AVATAR,
+        date: new Date().toLocaleDateString('es-UY'),
+        qrInTime: state.trace.qrInTime,
+        qrOutTime: state.trace.qrOutTime,
+        reason: state.visitReason,
+        customTask: state.customTask || 'Tarea estándar completada',
+        workNotes: state.workNotes,
+        fuelAtClose: tel.fuel,
+        battAtClose: tel.batt,
+        uteAtClose: tel.uteOk,
+        signatureEstado: firmaEstado,
+        signatureDataUrl: state.signatureDataUrl,
+        videoFile: expectedFileName,
+        videoUrl: ''
+      };
+      if (!Array.isArray(state.visitLogs)) state.visitLogs = [];
+      state.visitLogs.unshift(visitRecord);
+
+      // Cerrar automáticamente órdenes de service pendientes de este edificio
+      if (Array.isArray(state.serviceOrders)) {
+        state.serviceOrders.forEach(o => {
+          if (o.buildingId === b.id && o.status === 'PENDIENTE') {
+            o.status = 'RESUELTO';
+            o.resolvedAt = new Date().toLocaleString('es-UY');
+            o.resolvedBy = t.name;
+          }
+        });
+      }
 
       if (mediaRecorder && mediaRecorder.state !== 'inactive') {
         try { mediaRecorder.stop(); } catch (e) {}
@@ -1365,23 +1748,26 @@
 
       state.trace.statusText = `Finalizado (${firmaEstado})`;
       document.getElementById('tech-view-status').textContent = `Estado: Visita cerrada (${firmaEstado})`;
-      showToast('✅ Video generado y listo para ver o descargar');
+      showToast('✅ Visita auditada cerrada y respaldada en la nube');
       syncState();
     }
 
     function closeSignatureModal() { document.getElementById('signature-modal').classList.add('hidden'); }
 
     function updatePotentiometers() {
-      state.fuel = Number(document.getElementById('slider-fuel').value);
-      state.batt = Number(document.getElementById('slider-batt').value);
+      const bId = getActiveBuilding().id;
+      const fuel = Number(document.getElementById('slider-fuel').value);
+      const batt = Number(document.getElementById('slider-batt').value);
+      setBuildingTelemetry(bId, { fuel, batt });
 
       const isCrit = isAlertActive();
       if (isCrit && !lastAlertTriggered) {
         lastAlertTriggered = true;
+        const tel = getBuildingTelemetry(bId);
         let motivo = [];
-        if (state.fuel < 25) motivo.push(`Gasoil Crítico (${state.fuel}%)`);
-        if (state.batt < 11.5) motivo.push(`Batería Baja (${state.batt}V)`);
-        if (!state.uteOk) motivo.push(`Corte de Red UTE`);
+        if (tel.fuel < 25) motivo.push(`Gasoil Crítico (${tel.fuel}%)`);
+        if (tel.batt < 11.5) motivo.push(`Batería Baja (${tel.batt}V)`);
+        if (!tel.uteOk) motivo.push(`Corte de Red UTE`);
         triggerAlarmNotification(motivo.join(' • ') || 'Umbral crítico superado.');
       } else if (!isCrit) {
         lastAlertTriggered = false;
@@ -1390,16 +1776,17 @@
     }
 
     function toggleUte() {
-      state.uteOk = !state.uteOk;
-      if (!state.uteOk) triggerAlarmNotification('Corte de energía UTE detectado. Generador en marcha.');
+      const bId = getActiveBuilding().id;
+      const tel = getBuildingTelemetry(bId);
+      const nextUte = !tel.uteOk;
+      setBuildingTelemetry(bId, { uteOk: nextUte, generadorOk: !nextUte });
+      if (!nextUte) triggerAlarmNotification('Corte de energía UTE detectado. Generador en marcha.');
       syncState();
     }
 
     function resetDemo() {
-      state.fuel = 85;
-      state.batt = 12.8;
-      state.uteOk = true;
-      state.generadorOk = false;
+      const bId = getActiveBuilding().id;
+      setBuildingTelemetry(bId, { fuel: 85, batt: 12.8, uteOk: true, generadorOk: false });
       document.getElementById('slider-fuel').value = 85;
       document.getElementById('slider-batt').value = 12.8;
       closePush();
@@ -1440,6 +1827,7 @@
       const video = document.getElementById('raw-webcam');
       const b = getActiveBuilding();
       const t = getActiveTech();
+      const tel = getBuildingTelemetry(b.id);
       const now = new Date();
       const dateStr = now.toLocaleDateString('es-UY');
       const timeStr = now.toLocaleTimeString('es-UY', { hour12: false });
@@ -1471,7 +1859,7 @@
 
           ctx.fillStyle = '#10b981';
           ctx.font = 'bold 15px JetBrains Mono, monospace';
-          ctx.fillText(`GASOIL: ${state.fuel}%  |  BATERÍA: ${state.batt}V  |  UTE: ${state.uteOk ? 'OK' : 'CORTE'}`, 45, 175);
+          ctx.fillText(`GASOIL: ${tel.fuel}%  |  BATERÍA: ${tel.batt}V  |  UTE: ${tel.uteOk ? 'OK' : 'CORTE'}`, 45, 175);
 
           ctx.fillStyle = '#94a3b8';
           ctx.font = '13px JetBrains Mono, monospace';
@@ -1494,24 +1882,18 @@
         ctx.fillRect(0, 314, 640, 46);
         ctx.fillStyle = '#e2e8f0';
         ctx.font = '12px JetBrains Mono, monospace';
-        ctx.fillText(`TÉC: ${t.name} | GASOIL: ${state.fuel}% | BAT: ${state.batt}V`, 14, 333);
+        ctx.fillText(`TÉC: ${t.name} | GASOIL: ${tel.fuel}% | BAT: ${tel.batt}V`, 14, 333);
         ctx.fillStyle = '#38bdf8';
-        ctx.fillText(`EQUIPO: ${b.brand} ${b.kva} | RESPALDO: rafaelcufre4@gmail.com`, 14, 350);
+        ctx.fillText(`EQUIPO: ${b.brand} ${b.kva} | PLACA: ${b.deviceId || 'TCP-01'}`, 14, 350);
       });
 
       requestAnimationFrame(drawWatermarkLoop);
     }
 
-    // ========================================================
-    // SINCRONIZACIÓN LOCAL DE RESPALDO CON LA PLACA (ESP8266)
-    // ========================================================
     let ultimaLecturaPlaca = '';
 
     async function sincronizarPlacaFisica() {
-      // Si la página corre sobre HTTPS (Railway), los navegadores bloquean HTTP local (Mixed Content);
-      // en ese caso los datos entran directo por MQTT sin bloquear la consola.
       if (window.location.protocol === 'https:') return;
-
       const ipActual = getPlacaIp();
       if (!ipActual) return;
 
@@ -1530,12 +1912,13 @@
     }
     setInterval(sincronizarPlacaFisica, 1500);
 
-    // RENDERIZADO INTEGRAL (OLED + MALETÍN + PORTERO + ADMIN)
     function renderAll() {
       const b = getActiveBuilding();
       const adm = getActiveAdmin();
       const mgr = getActiveManager();
       const t = getActiveTech();
+      const tel = getBuildingTelemetry(b.id);
+      const devId = (b.deviceId || 'TCP-01').toUpperCase();
 
       if (loggedUser) {
         document.getElementById('session-badge').textContent = loggedUser.name;
@@ -1544,24 +1927,26 @@
         document.getElementById('top-selectors-bar').classList.toggle('hidden', !isSuper);
       }
 
-      const fuelColor = state.fuel < 25 ? 'text-red-400' : state.fuel < 50 ? 'text-amber-400' : 'text-emerald-400';
-      const battColor = state.batt < 11.5 ? 'text-red-400' : state.batt < 12.2 ? 'text-amber-400' : 'text-emerald-400';
+      const fuelColor = tel.fuel < 25 ? 'text-red-400' : tel.fuel < 50 ? 'text-amber-400' : 'text-emerald-400';
+      const battColor = tel.batt < 11.5 ? 'text-red-400' : tel.batt < 12.2 ? 'text-amber-400' : 'text-emerald-400';
 
+      document.getElementById('oled-device-id').textContent = devId;
+      document.getElementById('mqtt-building-topic-label').textContent = `${MQTT_PLACA_BASE}/${devId}`;
       document.getElementById('oled-bname').textContent = b.name.toUpperCase();
       document.getElementById('oled-admin').textContent = adm.name.toUpperCase();
       document.getElementById('oled-genspec').textContent = `${b.brand} ${b.kva}`;
 
       const oledFuel = document.getElementById('oled-fuel');
-      oledFuel.textContent = state.fuel + '%';
+      oledFuel.textContent = tel.fuel + '%';
       oledFuel.className = 'font-extrabold ' + fuelColor;
 
       const oledBatt = document.getElementById('oled-batt');
-      oledBatt.textContent = state.batt + ' V';
+      oledBatt.textContent = tel.batt + ' V';
       oledBatt.className = 'font-extrabold ' + battColor;
 
       const oledUte = document.getElementById('oled-ute');
-      oledUte.textContent = state.uteOk ? 'CONECTADA (230V)' : (state.generadorOk ? 'CORTE UTE • GEN ON' : 'CORTE RED (ARRANCANDO)');
-      oledUte.className = 'font-bold ' + (state.uteOk ? 'text-emerald-400' : 'text-amber-400');
+      oledUte.textContent = tel.uteOk ? 'CONECTADA (230V)' : (tel.generadorOk ? 'CORTE UTE • GEN ON' : 'CORTE RED (ARRANCANDO)');
+      oledUte.className = 'font-bold ' + (tel.uteOk ? 'text-emerald-400' : 'text-amber-400');
 
       const oledStatus = document.getElementById('oled-status');
       if (isAlertActive()) {
@@ -1573,17 +1958,17 @@
       }
 
       const valFuel = document.getElementById('val-fuel');
-      valFuel.textContent = state.fuel + '%';
+      valFuel.textContent = tel.fuel + '%';
       valFuel.className = 'mono text-base font-extrabold ' + fuelColor;
 
       const valBatt = document.getElementById('val-batt');
-      valBatt.textContent = state.batt + ' V';
+      valBatt.textContent = tel.batt + ' V';
       valBatt.className = 'mono text-base font-extrabold ' + battColor;
 
-      document.getElementById('led-ute').className = state.uteOk
+      document.getElementById('led-ute').className = tel.uteOk
         ? 'w-4 h-4 rounded-full bg-emerald-500 shadow-[0_0_12px_#10b981]'
         : 'w-4 h-4 rounded-full bg-slate-700';
-      document.getElementById('led-gen').className = (!state.uteOk || state.generadorOk)
+      document.getElementById('led-gen').className = (!tel.uteOk || tel.generadorOk)
         ? 'w-4 h-4 rounded-full bg-amber-400 shadow-[0_0_12px_#f59e0b] animate-pulse'
         : 'w-4 h-4 rounded-full bg-slate-700';
       document.getElementById('led-alert').className = isAlertActive()
@@ -1598,21 +1983,21 @@
       document.getElementById('admin-only-controls').classList.toggle('hidden', isPorteroView);
 
       document.getElementById('client-bname').textContent = `${b.name} (${b.addr})`;
-      document.getElementById('client-bspecs').textContent = `Equipo Generador: ${b.brand} ${b.model} (${b.kva}) • Visita Programada: ${b.visitDay}`;
+      document.getElementById('client-bspecs').textContent = `Equipo: ${b.brand} (${b.kva}) • Placa: ${devId} • Visita: ${b.visitDay}`;
       document.getElementById('client-contacts').textContent = `Administración: ${adm.name} (${adm.phone}) • Portería: ${mgr.name} (${mgr.phone})`;
 
       const globalBox = document.getElementById('client-global-status-box');
       const globalIcon = document.getElementById('client-global-icon');
       const globalText = document.getElementById('client-global-text');
-      if (state.fuel < 25 || state.batt < 11.5) {
+      if (tel.fuel < 25 || tel.batt < 11.5) {
         globalBox.className = 'bg-red-950/70 border-2 border-red-500 px-5 py-4 rounded-2xl flex items-center gap-3';
         globalIcon.textContent = '🚨';
         globalText.textContent = 'ATENCIÓN REQUERIDA (ALERTA SENSOR)';
         globalText.className = 'text-base font-extrabold text-red-400';
-      } else if (!state.uteOk) {
+      } else if (!tel.uteOk) {
         globalBox.className = 'bg-amber-950/70 border-2 border-amber-500 px-5 py-4 rounded-2xl flex items-center gap-3';
         globalIcon.textContent = '⚡';
-        globalText.textContent = state.generadorOk ? 'CORTE UTE • GENERADOR EN MARCHA' : 'CORTE UTE • INICIANDO GENERADOR';
+        globalText.textContent = tel.generadorOk ? 'CORTE UTE • GENERADOR EN MARCHA' : 'CORTE UTE • INICIANDO GENERADOR';
         globalText.className = 'text-base font-extrabold text-amber-300';
       } else {
         globalBox.className = 'bg-emerald-950/60 border-2 border-emerald-500/60 px-5 py-4 rounded-2xl flex items-center gap-3';
@@ -1624,44 +2009,107 @@
       const cFuelVal = document.getElementById('client-fuel-val');
       const cFuelBar = document.getElementById('client-fuel-bar');
       const cFuelBadge = document.getElementById('client-fuel-badge');
-      cFuelVal.textContent = state.fuel + '%';
+      cFuelVal.textContent = tel.fuel + '%';
       cFuelVal.className = 'text-4xl font-extrabold mono ' + fuelColor;
-      cFuelBar.style.width = state.fuel + '%';
-      cFuelBar.className = 'h-full transition-all duration-300 ' + (state.fuel < 25 ? 'bg-red-500' : state.fuel < 50 ? 'bg-amber-500' : 'bg-emerald-500');
-      cFuelBadge.textContent = state.fuel < 25 ? 'CRÍTICO - RECARGAR' : state.fuel < 50 ? 'EN RESERVA' : 'NIVEL ÓPTIMO';
-      cFuelBadge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full ' + (state.fuel < 25 ? 'bg-red-500/20 text-red-300' : state.fuel < 50 ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300');
+      cFuelBar.style.width = tel.fuel + '%';
+      cFuelBar.className = 'h-full transition-all duration-300 ' + (tel.fuel < 25 ? 'bg-red-500' : tel.fuel < 50 ? 'bg-amber-500' : 'bg-emerald-500');
+      cFuelBadge.textContent = tel.fuel < 25 ? 'CRÍTICO - RECARGAR' : tel.fuel < 50 ? 'EN RESERVA' : 'NIVEL ÓPTIMO';
+      cFuelBadge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full ' + (tel.fuel < 25 ? 'bg-red-500/20 text-red-300' : tel.fuel < 50 ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300');
 
       const cBattVal = document.getElementById('client-batt-val');
       const cBattBar = document.getElementById('client-batt-bar');
       const cBattBadge = document.getElementById('client-batt-badge');
-      cBattVal.textContent = state.batt + ' V';
+      cBattVal.textContent = tel.batt + ' V';
       cBattVal.className = 'text-4xl font-extrabold mono ' + battColor;
-      const battPct = Math.max(5, Math.min(100, Math.round(((state.batt - 9.5) / (14.4 - 9.5)) * 100)));
+      const battPct = Math.max(5, Math.min(100, Math.round(((tel.batt - 9.5) / (14.4 - 9.5)) * 100)));
       cBattBar.style.width = battPct + '%';
-      cBattBar.className = 'h-full transition-all duration-300 ' + (state.batt < 11.5 ? 'bg-red-500' : state.batt < 12.2 ? 'bg-amber-500' : 'bg-emerald-500');
-      cBattBadge.textContent = state.batt < 11.5 ? 'FALLA / DESCARGADA' : state.batt < 12.2 ? 'TENSIÓN BAJA' : 'CARGA NORMAL';
-      cBattBadge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full ' + (state.batt < 11.5 ? 'bg-red-500/20 text-red-300' : state.batt < 12.2 ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300');
+      cBattBar.className = 'h-full transition-all duration-300 ' + (tel.batt < 11.5 ? 'bg-red-500' : tel.batt < 12.2 ? 'bg-amber-500' : 'bg-emerald-500');
+      cBattBadge.textContent = tel.batt < 11.5 ? 'FALLA / DESCARGADA' : tel.batt < 12.2 ? 'TENSIÓN BAJA' : 'CARGA NORMAL';
+      cBattBadge.className = 'text-[10px] font-bold px-2.5 py-0.5 rounded-full ' + (tel.batt < 11.5 ? 'bg-red-500/20 text-red-300' : tel.batt < 12.2 ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300');
 
-      document.getElementById('client-ute-val').textContent = state.uteOk ? 'UTE CONECTADA (230V)' : 'CORTE UTE • GENERADOR ON';
-      document.getElementById('client-ute-val').className = 'text-xl font-extrabold mono block ' + (state.uteOk ? 'text-emerald-400' : 'text-amber-400');
-      document.getElementById('client-ute-badge').textContent = state.uteOk ? 'RED ACTIVA' : 'MODO RESPALDO';
+      document.getElementById('client-ute-val').textContent = tel.uteOk ? 'UTE CONECTADA (230V)' : 'CORTE UTE • GENERADOR ON';
+      document.getElementById('client-ute-val').className = 'text-xl font-extrabold mono block ' + (tel.uteOk ? 'text-emerald-400' : 'text-amber-400');
+      document.getElementById('client-ute-badge').textContent = tel.uteOk ? 'RED ACTIVA' : 'MODO RESPALDO';
       document.getElementById('client-visit-info').textContent = `Última entrada QR: ${state.trace.qrInTime} | Salida: ${state.trace.qrOutTime}`;
       document.getElementById('client-room-status').textContent = state.trace.statusText;
 
       document.getElementById('mail-to-input').value = adm.email || '';
       document.getElementById('toggle-manager-media').checked = state.managerMediaAllowed;
 
+      // Renderizar órdenes de service del edificio activo
+      const buildingOrders = (state.serviceOrders || []).filter(o => o.buildingId === b.id);
+      const pendingBuildingOrders = buildingOrders.filter(o => o.status === 'PENDIENTE');
+      document.getElementById('building-open-tickets-count').textContent = `${pendingBuildingOrders.length} orden(es) pendiente(s)`;
+
+      const clientOrdersBox = document.getElementById('client-service-orders-list');
+      clientOrdersBox.innerHTML = buildingOrders.slice(0, 5).map(o => `
+        <div class="bg-slate-950 border ${o.status === 'PENDIENTE' ? 'border-amber-500/50' : 'border-slate-800'} p-3 rounded-xl flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="font-bold ${o.status === 'PENDIENTE' ? 'text-amber-300' : 'text-emerald-400'}">[${o.status}]</span>
+            <span class="font-semibold text-white ml-1">${o.reason}</span>
+            <span class="text-slate-400 block text-[11px]">Pedido por ${o.requestedBy} • ${o.createdAt} (${o.urgency})</span>
+          </div>
+          ${o.status === 'RESUELTO' ? `<span class="text-[11px] text-emerald-400 font-semibold">✅ Resuelto por ${o.resolvedBy || 'Técnico'}</span>` : ''}
+        </div>
+      `).join('') || '<p class="text-slate-500">No hay solicitudes de service registradas para este edificio.</p>';
+
+      // Renderizar órdenes pendientes globales en la App del Técnico
+      const allPendingOrders = (state.serviceOrders || []).filter(o => o.status === 'PENDIENTE');
+      const techBadge = document.getElementById('tech-pending-badge');
+      if (techBadge) {
+        techBadge.textContent = allPendingOrders.length;
+        techBadge.classList.toggle('hidden', allPendingOrders.length === 0);
+      }
+      document.getElementById('tech-orders-summary').textContent = allPendingOrders.length
+        ? `${allPendingOrders.length} pedido(s) esperando visita`
+        : 'Sin pedidos pendientes';
+
+      document.getElementById('tech-service-orders-list').innerHTML = allPendingOrders.map(o => `
+        <div class="bg-slate-950 border border-red-500/50 p-3.5 rounded-xl flex items-center justify-between gap-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase text-red-400">${o.urgency}</span>
+            <h4 class="font-bold text-white">${o.buildingName} (${o.buildingAddr})</h4>
+            <p class="text-slate-300 mt-0.5">${o.reason}</p>
+            <p class="text-[10px] text-slate-400 mt-1">${o.createdAt} • Por: ${o.requestedBy}</p>
+          </div>
+          <button onclick="attendServiceOrder('${o.id}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px] shrink-0">
+            Atender
+          </button>
+        </div>
+      `).join('') || '<p class="text-slate-500 col-span-2">No hay órdenes de service pendientes en este momento.</p>';
+
+      // Historial de visitas auditadas del edificio
       const repoBox = document.getElementById('building-media-repository');
       if (isPorteroView && !state.managerMediaAllowed) {
         repoBox.innerHTML = `<p class="text-amber-400 bg-amber-950/40 border border-amber-800 p-3 rounded-xl">🔒 La administración mantiene restringida la descarga de videos en portería.</p>`;
       } else {
-        repoBox.innerHTML = `
-          <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
-            <div class="flex justify-between"><span class="text-slate-400">Última Visita:</span><span class="font-bold text-white">${state.visitReason}</span></div>
-            <div class="flex justify-between"><span class="text-slate-400">Video Auditado:</span><span class="mono text-sky-400">${state.lastVideoFile}</span></div>
-            <div class="flex justify-between"><span class="text-slate-400">Observaciones:</span><span class="text-emerald-300">${state.workNotes}</span></div>
-          </div>
-        `;
+        const logs = (state.visitLogs || []).filter(v => v.buildingId === b.id);
+        if (!logs.length) {
+          repoBox.innerHTML = `
+            <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
+              <div class="flex justify-between"><span class="text-slate-400">Última Visita:</span><span class="font-bold text-white">${state.visitReason}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Video Auditado:</span><span class="mono text-sky-400">${state.lastVideoFile}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Observaciones:</span><span class="text-emerald-300">${state.workNotes}</span></div>
+            </div>
+          `;
+        } else {
+          repoBox.innerHTML = logs.map(v => `
+            <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-white">${v.date} • ${v.reason}</span>
+                <span class="mono text-[11px] text-emerald-400">${v.qrInTime} → ${v.qrOutTime}</span>
+              </div>
+              <p class="text-slate-300">Téc: <b>${v.techName}</b> • ${v.workNotes}</p>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-900">
+                <span class="mono text-[11px] text-sky-400 truncate max-w-[200px]">🎥 ${v.videoFile}</span>
+                <div class="flex gap-2">
+                  ${v.videoUrl ? `<a href="${v.videoUrl}" target="_blank" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-bold text-[11px]">▶️ Ver Video</a>` : ''}
+                  <button onclick="openPdfReportModal('${v.id}')" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 font-bold text-[11px]">📄 Reporte PDF</button>
+                </div>
+              </div>
+            </div>
+          `).join('');
+        }
       }
 
       document.getElementById('count-edificios').textContent = state.buildings.length;
@@ -1671,7 +2119,7 @@
       document.getElementById('count-parches').textContent = activePatches.length;
 
       document.getElementById('select-active-admin').innerHTML = state.admins.length ? state.admins.map(a => `<option value="${a.id}" ${a.id === adm.id ? 'selected' : ''}>${a.name}</option>`).join('') : '<option value="">Admin Demo</option>';
-      document.getElementById('select-active-building').innerHTML = state.buildings.length ? state.buildings.map(item => `<option value="${item.id}" ${item.id === b.id ? 'selected' : ''}>${item.name} (${item.visitDay})</option>`).join('') : '<option value="">Edificio Demo Punta</option>';
+      document.getElementById('select-active-building').innerHTML = state.buildings.length ? state.buildings.map(item => `<option value="${item.id}" ${item.id === b.id ? 'selected' : ''}>${item.name} [${item.deviceId || 'TCP-01'}]</option>`).join('') : '<option value="">Edificio Demo Punta [TCP-01]</option>';
       document.getElementById('select-active-manager').innerHTML = state.managers.length ? state.managers.map(m => `<option value="${m.id}" ${m.id === mgr.id ? 'selected' : ''}>${m.name}</option>`).join('') : '<option value="">Portero Demo</option>';
       document.getElementById('select-active-tech').innerHTML = state.technicians.length ? state.technicians.map(item => `<option value="${item.id}" ${item.id === t.id ? 'selected' : ''}>${item.name}</option>`).join('') : '<option value="">Rafael Cufré</option>';
 
@@ -1680,11 +2128,14 @@
 
       document.getElementById('tech-view-photo').src = t.photo || DEFAULT_AVATAR;
       document.getElementById('tech-view-name').textContent = `Técnico: ${t.name}`;
-      document.getElementById('tech-active-building-label').textContent = `Edificio Activo: ${b.name} (${b.addr}) • Gasoil: ${state.fuel}% | Batería: ${state.batt}V`;
+      document.getElementById('tech-active-building-label').textContent = `Edificio Activo: ${b.name} (${b.addr}) • Gasoil: ${tel.fuel}% | Batería: ${tel.batt}V`;
 
       document.getElementById('buildings-grid').innerHTML = state.buildings.map(item => `
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
-          <h4 class="font-bold text-sm text-white">${item.name}</h4>
+          <div class="flex justify-between items-center">
+            <h4 class="font-bold text-sm text-white">${item.name}</h4>
+            <span class="mono text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">${item.deviceId || 'TCP-01'}</span>
+          </div>
           <p class="text-xs text-slate-400">${item.addr} • <b class="text-emerald-400">${item.visitDay}</b></p>
           <div class="grid grid-cols-2 gap-1 pt-2">
             <button onclick="openQrPrintModal('${item.id}')" class="py-1.5 rounded bg-sky-600 text-white text-[11px] font-bold">🖨️ Imprimir QR</button>
@@ -1743,31 +2194,42 @@
       const adm = getActiveAdmin();
       const mgr = getActiveManager();
       const t = getActiveTech();
+      const tel = getBuildingTelemetry(b.id);
+      const v = selectedPdfVisit;
 
-      document.getElementById('pdf-date').textContent = 'Fecha: ' + new Date().toLocaleDateString('es-UY');
-      document.getElementById('pdf-bname').textContent = b.name;
-      document.getElementById('pdf-baddr').textContent = `Dirección: ${b.addr} • Ruta: ${b.visitDay}`;
+      document.getElementById('pdf-date').textContent = 'Fecha: ' + (v ? v.date : new Date().toLocaleDateString('es-UY'));
+      document.getElementById('pdf-bname').textContent = v ? v.buildingName : b.name;
+      document.getElementById('pdf-baddr').textContent = `Dirección: ${v ? v.buildingAddr : b.addr} • Ruta: ${b.visitDay}`;
       document.getElementById('pdf-badmin').textContent = `Administración: ${adm.name} (${adm.email})`;
       document.getElementById('pdf-bmanager').textContent = `Portería: ${mgr.name}`;
       document.getElementById('pdf-gen-main').textContent = `${b.brand} ${b.model} (${b.kva})`;
-      document.getElementById('pdf-gen-power').textContent = `Red UTE: ${state.uteOk ? 'Conectada' : 'En Corte'}`;
-      document.getElementById('pdf-visit-motive').textContent = `Motivo: ${state.visitReason}`;
-      document.getElementById('pdf-custom-task').textContent = state.customTask ? `Tarea: ${state.customTask}` : 'Tarea estándar completada';
+      document.getElementById('pdf-gen-power').textContent = `Red UTE: ${(v ? v.uteAtClose : tel.uteOk) ? 'Conectada' : 'En Corte'}`;
+      document.getElementById('pdf-visit-motive').textContent = `Motivo: ${v ? v.reason : state.visitReason}`;
+      document.getElementById('pdf-custom-task').textContent = v ? `Tarea: ${v.customTask}` : (state.customTask ? `Tarea: ${state.customTask}` : 'Tarea estándar completada');
 
-      document.getElementById('pdf-tech-photo').src = t.photo || DEFAULT_AVATAR;
-      document.getElementById('pdf-tech-name').textContent = t.name;
-      document.getElementById('pdf-tech-phone').textContent = `Tel: ${t.phone}`;
-      document.getElementById('pdf-video-filename').textContent = state.lastVideoFile;
-      document.getElementById('pdf-work-notes').textContent = state.workNotes;
+      document.getElementById('pdf-tech-photo').src = (v ? v.techPhoto : t.photo) || DEFAULT_AVATAR;
+      document.getElementById('pdf-tech-name').textContent = v ? v.techName : t.name;
+      document.getElementById('pdf-tech-phone').textContent = `Tel: ${v ? v.techPhone : t.phone}`;
 
-      document.getElementById('pdf-t1').textContent = `Gasoil: ${state.fuel}% | Batería: ${state.batt}V`;
-      document.getElementById('pdf-t4').textContent = state.trace.qrInTime;
-      document.getElementById('pdf-t5').textContent = state.trace.qrOutTime;
+      const vidFile = v ? v.videoFile : state.lastVideoFile;
+      const vidUrl = v ? v.videoUrl : state.lastVideoUrl;
+      document.getElementById('pdf-video-filename').textContent = vidFile;
+      document.getElementById('pdf-video-link-box').innerHTML = vidUrl
+        ? `<a href="${vidUrl}" target="_blank" class="inline-block px-2.5 py-1 rounded bg-sky-600 text-white font-bold text-[10px] no-print">▶️ Reproducir Evidencia en Nube</a>`
+        : '';
 
+      document.getElementById('pdf-work-notes').textContent = v ? v.workNotes : state.workNotes;
+      document.getElementById('pdf-t1').textContent = v
+        ? `Gasoil: ${v.fuelAtClose}% | Batería: ${v.battAtClose}V`
+        : `Gasoil: ${tel.fuel}% | Batería: ${tel.batt}V`;
+      document.getElementById('pdf-t4').textContent = v ? v.qrInTime : state.trace.qrInTime;
+      document.getElementById('pdf-t5').textContent = v ? v.qrOutTime : state.trace.qrOutTime;
+
+      const sigData = v ? v.signatureDataUrl : state.signatureDataUrl;
       const sigBox = document.getElementById('pdf-signature-box');
       const sigLabel = document.getElementById('pdf-signature-label');
-      if (state.signatureDataUrl) {
-        sigBox.innerHTML = `<img src="${state.signatureDataUrl}" class="max-h-14 mx-auto" />`;
+      if (sigData) {
+        sigBox.innerHTML = `<img src="${sigData}" class="max-h-14 mx-auto" />`;
         sigLabel.textContent = 'Firma Digital: Conformidad Registrada';
       } else {
         sigBox.innerHTML = `<span class="text-amber-600 font-bold text-[11px]">⚠️ Portero Ausente (Sin rúbrica)</span>`;
@@ -1831,7 +2293,7 @@
       const box = document.getElementById('patches-list');
       if (!box) return;
       if (!activePatches.length) {
-        box.innerHTML = `<p class="text-slate-500">No hay parches adicionales cargados. La versión base v6.1 está corriendo limpia.</p>`;
+        box.innerHTML = `<p class="text-slate-500">No hay parches adicionales cargados. La versión base v7.0 está corriendo limpia.</p>`;
         return;
       }
       box.innerHTML = activePatches.map((p, i) => `
@@ -1880,6 +2342,7 @@
         id: editId || ('b_' + Date.now()),
         name: document.getElementById('b-name').value.trim(),
         addr: document.getElementById('b-addr').value.trim(),
+        deviceId: (document.getElementById('b-device-id').value.trim() || 'TCP-01').toUpperCase(),
         phone: document.getElementById('b-phone').value.trim() || 'S/D',
         adminId: document.getElementById('b-admin-id').value,
         managerId: document.getElementById('b-manager-id').value,
@@ -1896,7 +2359,7 @@
         state.activeBuildingId = payload.id;
       }
       cancelEditBuilding();
-      showToast('Edificio guardado');
+      showToast('Edificio guardado y enrutado a placa ' + payload.deviceId);
       syncState();
     }
     function editBuilding(id) {
@@ -1905,6 +2368,7 @@
       document.getElementById('b-edit-id').value = b.id;
       document.getElementById('b-name').value = b.name;
       document.getElementById('b-addr').value = b.addr;
+      document.getElementById('b-device-id').value = b.deviceId || 'TCP-01';
       document.getElementById('b-phone').value = b.phone;
       document.getElementById('b-admin-id').value = b.adminId;
       document.getElementById('b-manager-id').value = b.managerId;
@@ -1919,7 +2383,8 @@
     function cancelEditBuilding() {
       document.getElementById('form-building').reset();
       document.getElementById('b-edit-id').value = '';
-      document.getElementById('form-building-title').textContent = '➕ Cargar Edificio y Frecuencia de Ruta';
+      document.getElementById('b-device-id').value = 'TCP-01';
+      document.getElementById('form-building-title').textContent = '➕ Cargar Edificio y Vincular Placa IoT';
       document.getElementById('btn-submit-building').textContent = '💾 Guardar Edificio y Generar QR';
       document.getElementById('btn-cancel-building').classList.add('hidden');
     }
@@ -2072,6 +2537,7 @@
     function clearEverything() {
       state = getEmptyState();
       saveLocal();
+      pushStateToRailway();
       renderAll();
       showToast('Datos reiniciados');
     }
